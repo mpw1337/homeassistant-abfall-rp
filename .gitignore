@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+.coverage
 
 # Home Assistant runtime config (keep only what we track explicitly)
 config/*

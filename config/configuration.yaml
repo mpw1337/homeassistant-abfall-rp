@@ -1,0 +1,17 @@
+# Minimal dev replacement for default_config (excludes go2rtc).
+config:
+history:
+logbook:
+recorder:
+person:
+sun:
+zone:
+network:
+webhook:
+system_health:
+frontend:
+logger:
+  default: info
+  logs:
+    custom_components.abfall_rp: debug
+    firebase_messaging: debug
