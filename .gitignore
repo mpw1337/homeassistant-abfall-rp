@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Home Assistant runtime config (keep only what we track explicitly)
+config/*
+!config/configuration.yaml
+!config/www/.gitkeep
+
+# Scratch / build
+node_modules/
