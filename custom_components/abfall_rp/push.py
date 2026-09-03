@@ -138,14 +138,15 @@ class AbfallPushClient:
         stored = await self._store.async_load()
         if self._stopping:
             return
-        self._client = FcmPushClient(
+        client = FcmPushClient(
             self._on_notification,
             _REGISTER_CONFIG,
             stored.credentials,
             self._on_credentials_updated,
             http_client_session=async_get_clientsession(self._hass),
         )
-        token = await self._client.checkin_or_register()
+        self._client = client
+        token = await client.checkin_or_register()
         if self._stopping:
             return
         if token != stored.registered_token:
@@ -156,7 +157,15 @@ class AbfallPushClient:
             _LOGGER.info("FCM-Token beim Abfall-Backend registriert")
         if self._stopping:
             return
-        await self._client.start()
+        await client.start()
+        if self._stopping:
+            # async_stop() ran while start() was in flight. `self._client` may
+            # already be cleared by then, so stop via the local reference
+            # instead of relying on the (possibly nulled) instance attribute.
+            await client.stop()
+            self._started = False
+            self._client = None
+            return
         self._started = True
         _LOGGER.debug("FCM-Push-Client gestartet")
 

@@ -191,6 +191,38 @@ async def test_stop_during_inflight_connect_prevents_start(hass: HomeAssistant, 
     call_later.assert_not_called()
 
 
+async def test_stop_during_client_start_stops_client(hass: HomeAssistant, fcm):
+    api = AsyncMock()
+    unblock = asyncio.Event()
+
+    async def _blocked_start():
+        await unblock.wait()
+
+    fcm.return_value.start = AsyncMock(side_effect=_blocked_start)
+    push = AbfallPushClient(hass, "e1", api, _store())
+
+    with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
+        start_task = hass.async_create_task(push.async_start())
+        await asyncio.sleep(0)
+        await push.async_stop()
+        unblock.set()
+        await start_task
+
+    fcm.return_value.start.assert_awaited_once()
+    fcm.return_value.stop.assert_awaited_once()
+    call_later.assert_not_called()
+
+    # a subsequent start must work normally again (no leftover leaked state)
+    fcm.return_value.start = AsyncMock()
+    fcm.return_value.stop.reset_mock()
+    api.register_push_device.reset_mock()
+    await push.async_start()
+    api.register_push_device.assert_awaited_once_with("FCMTOKEN123")
+    fcm.return_value.start.assert_awaited_once()
+    await push.async_stop()
+    fcm.return_value.stop.assert_awaited_once()
+
+
 @pytest.mark.usefixtures("fcm")
 async def test_start_cancels_pending_retry(hass: HomeAssistant):
     api = AsyncMock()
