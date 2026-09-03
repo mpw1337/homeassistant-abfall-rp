@@ -82,6 +82,7 @@ class AbfallPushClient:
         self._store = store
         self._client: FcmPushClient | None = None
         self._started = False
+        self._stopping = False
         self._retry_delay = _RETRY_INITIAL_SECONDS
         self._cancel_retry: CALLBACK_TYPE | None = None
 
@@ -91,10 +92,18 @@ class AbfallPushClient:
 
     async def async_start(self) -> None:
         """Start listening; on any failure log, raise a repair issue and retry later."""
-        self._cancel_retry = None
+        self._stopping = False
+        if self._cancel_retry is not None:
+            self._cancel_retry()
+            self._cancel_retry = None
         try:
             await self._async_connect()
         except Exception as err:  # noqa: BLE001 - resilience boundary of a background task
+            if self._stopping:
+                _LOGGER.debug(
+                    "Verbindungsversuch nach async_stop() abgebrochen (%s)", err
+                )
+                return
             _LOGGER.warning(
                 "Push-Client konnte nicht starten (%s); neuer Versuch in %s s",
                 err,
@@ -114,11 +123,21 @@ class AbfallPushClient:
             )
             self._retry_delay = min(self._retry_delay * 2, _RETRY_MAX_SECONDS)
             return
+        if self._stopping:
+            # async_stop() ran while we were still connecting: undo the connect
+            # instead of leaving a live FCM socket behind after the entry unloads.
+            if self._client is not None and self._started:
+                await self._client.stop()
+            self._started = False
+            self._client = None
+            return
         ir.async_delete_issue(self._hass, DOMAIN, self._issue_id)
         self._retry_delay = _RETRY_INITIAL_SECONDS
 
     async def _async_connect(self) -> None:
         stored = await self._store.async_load()
+        if self._stopping:
+            return
         self._client = FcmPushClient(
             self._on_notification,
             _REGISTER_CONFIG,
@@ -127,10 +146,16 @@ class AbfallPushClient:
             http_client_session=async_get_clientsession(self._hass),
         )
         token = await self._client.checkin_or_register()
+        if self._stopping:
+            return
         if token != stored.registered_token:
             await self._api.register_push_device(token)
+            if self._stopping:
+                return
             await self._store.async_save_registered_token(token)
             _LOGGER.info("FCM-Token beim Abfall-Backend registriert")
+        if self._stopping:
+            return
         await self._client.start()
         self._started = True
         _LOGGER.debug("FCM-Push-Client gestartet")
@@ -139,13 +164,15 @@ class AbfallPushClient:
         await self.async_start()
 
     async def async_stop(self) -> None:
-        """Cancel retries and stop the listener if it was started."""
+        """Cancel retries and stop the listener if it was started (or is starting)."""
+        self._stopping = True
         if self._cancel_retry is not None:
             self._cancel_retry()
             self._cancel_retry = None
         if self._client is not None and self._started:
             await self._client.stop()
         self._started = False
+        self._client = None
 
     def _on_credentials_updated(self, credentials: dict[str, Any]) -> None:
         self._hass.async_create_task(self._store.async_save_credentials(credentials))

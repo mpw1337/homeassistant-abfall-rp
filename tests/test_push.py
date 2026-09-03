@@ -1,5 +1,6 @@
 """Tests for the headless FCM push client."""
 
+import asyncio
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -118,6 +119,91 @@ async def test_notification_fires_event_and_signal(hass: HomeAssistant):
     assert isinstance(bus_events[0].data["received_at"], str)
     assert signals[0]["message"] == "Abholung verschiebt sich auf Freitag."
     assert signals[0]["received_at"].tzinfo is not None
+
+
+@pytest.mark.usefixtures("fcm")
+async def test_backoff_escalates_and_caps(hass: HomeAssistant):
+    api = AsyncMock()
+    api.register_push_device.side_effect = ScrappApiError("boom")
+    push = AbfallPushClient(hass, "e1", api, _store())
+
+    delays = []
+    with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
+        for _ in range(8):
+            await push.async_start()
+            delays.append(call_later.call_args.args[1])
+
+    assert delays == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+
+
+@pytest.mark.usefixtures("fcm")
+async def test_success_resets_backoff_and_clears_issue(hass: HomeAssistant):
+    api = AsyncMock()
+    api.register_push_device.side_effect = ScrappApiError("boom")
+    push = AbfallPushClient(hass, "e1", api, _store())
+
+    with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
+        await push.async_start()
+        await push.async_start()
+    assert call_later.call_args.args[1] == 120
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, "push_registration_failed_e1")
+        is not None
+    )
+
+    api.register_push_device.side_effect = None
+    with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
+        await push.async_start()
+    call_later.assert_not_called()
+    assert (
+        ir.async_get(hass).async_get_issue(DOMAIN, "push_registration_failed_e1")
+        is None
+    )
+
+    api.register_push_device.side_effect = ScrappApiError("boom-again")
+    with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
+        await push.async_start()
+    assert call_later.call_args.args[1] == 60
+
+    await push.async_stop()
+
+
+async def test_stop_during_inflight_connect_prevents_start(hass: HomeAssistant, fcm):
+    api = AsyncMock()
+    unblock = asyncio.Event()
+
+    async def _blocked_checkin():
+        await unblock.wait()
+        return "FCMTOKEN123"
+
+    fcm.return_value.checkin_or_register = AsyncMock(side_effect=_blocked_checkin)
+    push = AbfallPushClient(hass, "e1", api, _store())
+
+    with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
+        start_task = hass.async_create_task(push.async_start())
+        await asyncio.sleep(0)
+        await push.async_stop()
+        unblock.set()
+        await start_task
+
+    api.register_push_device.assert_not_awaited()
+    fcm.return_value.start.assert_not_awaited()
+    call_later.assert_not_called()
+
+
+@pytest.mark.usefixtures("fcm")
+async def test_start_cancels_pending_retry(hass: HomeAssistant):
+    api = AsyncMock()
+    api.register_push_device.side_effect = ScrappApiError("boom")
+    push = AbfallPushClient(hass, "e1", api, _store())
+
+    with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
+        await push.async_start()
+        pending_cancel = call_later.return_value
+        api.register_push_device.side_effect = None
+        await push.async_start()
+
+    pending_cancel.assert_called_once()
 
 
 def test_parse_fcm_payload_variants():
