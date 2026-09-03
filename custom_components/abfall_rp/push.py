@@ -27,7 +27,7 @@ from .const import (
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from .api import ScrappApiClient
+    from .api import PushAddress, ScrappApiClient
     from .storage import FcmCredentialStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,12 +74,14 @@ class AbfallPushClient:
         entry_id: str,
         api: ScrappApiClient,
         store: FcmCredentialStore,
+        address: PushAddress,
     ) -> None:
         """Keep references; nothing is started yet."""
         self._hass = hass
         self._entry_id = entry_id
         self._api = api
         self._store = store
+        self._address = address
         self._client: FcmPushClient | None = None
         self._started = False
         self._stopping = False
@@ -150,7 +152,7 @@ class AbfallPushClient:
         if self._stopping:
             return
         if token != stored.registered_token:
-            await self._api.register_push_device(token)
+            await self._api.register_push_device(token, self._address)
             if self._stopping:
                 return
             await self._store.async_save_registered_token(token)

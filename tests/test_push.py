@@ -8,7 +8,7 @@ import pytest
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from custom_components.abfall_rp.api import ScrappApiError
+from custom_components.abfall_rp.api import PushAddress, ScrappApiError
 from custom_components.abfall_rp.const import (
     DOMAIN,
     EVENT_DISRUPTION,
@@ -16,6 +16,15 @@ from custom_components.abfall_rp.const import (
 )
 from custom_components.abfall_rp.push import AbfallPushClient, parse_fcm_payload
 from custom_components.abfall_rp.storage import StoredPushData
+
+ADDRESS = PushAddress(
+    city_id=84,
+    city_name="Schifferstadt",
+    district_id=759,
+    district_name="Schifferstadt",
+    street_id=3696,
+    street_name="Adelheid-Braun-Straße",
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -44,10 +53,10 @@ def _store(registered_token=None):
 async def test_start_registers_new_token_and_listens(hass: HomeAssistant, fcm):
     api = AsyncMock()
     store = _store()
-    push = AbfallPushClient(hass, "e1", api, store)
+    push = AbfallPushClient(hass, "e1", api, store, ADDRESS)
     await push.async_start()
 
-    api.register_push_device.assert_awaited_once_with("FCMTOKEN123")
+    api.register_push_device.assert_awaited_once_with("FCMTOKEN123", ADDRESS)
     store.async_save_registered_token.assert_awaited_once_with("FCMTOKEN123")
     fcm.return_value.start.assert_awaited_once()
     assert (
@@ -60,7 +69,13 @@ async def test_start_registers_new_token_and_listens(hass: HomeAssistant, fcm):
 
 async def test_start_skips_registration_for_known_token(hass: HomeAssistant, fcm):
     api = AsyncMock()
-    push = AbfallPushClient(hass, "e1", api, _store(registered_token="FCMTOKEN123"))  # noqa: S106
+    push = AbfallPushClient(
+        hass,
+        "e1",
+        api,
+        _store(registered_token="FCMTOKEN123"),  # noqa: S106
+        ADDRESS,
+    )
     await push.async_start()
     api.register_push_device.assert_not_awaited()
     fcm.return_value.start.assert_awaited_once()
@@ -71,7 +86,7 @@ async def test_registration_failure_creates_issue_and_schedules_retry(
 ):
     api = AsyncMock()
     api.register_push_device.side_effect = ScrappApiError("push_devices: HTTP 422")
-    push = AbfallPushClient(hass, "e1", api, _store())
+    push = AbfallPushClient(hass, "e1", api, _store(), ADDRESS)
     with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
         await push.async_start()
     fcm.return_value.start.assert_not_awaited()
@@ -85,7 +100,7 @@ async def test_registration_failure_creates_issue_and_schedules_retry(
 
 
 async def test_stop_before_start_is_safe(hass: HomeAssistant, fcm):
-    push = AbfallPushClient(hass, "e1", AsyncMock(), _store())
+    push = AbfallPushClient(hass, "e1", AsyncMock(), _store(), ADDRESS)
     await push.async_stop()
     fcm.return_value.stop.assert_not_awaited()
 
@@ -97,7 +112,7 @@ async def test_notification_fires_event_and_signal(hass: HomeAssistant):
     signals = []
     async_dispatcher_connect(hass, signal_disruption("e1"), signals.append)
 
-    push = AbfallPushClient(hass, "e1", AsyncMock(), _store())
+    push = AbfallPushClient(hass, "e1", AsyncMock(), _store(), ADDRESS)
     push._on_notification(
         {
             "from": "1051701371513",
@@ -125,7 +140,7 @@ async def test_notification_fires_event_and_signal(hass: HomeAssistant):
 async def test_backoff_escalates_and_caps(hass: HomeAssistant):
     api = AsyncMock()
     api.register_push_device.side_effect = ScrappApiError("boom")
-    push = AbfallPushClient(hass, "e1", api, _store())
+    push = AbfallPushClient(hass, "e1", api, _store(), ADDRESS)
 
     delays = []
     with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
@@ -140,7 +155,7 @@ async def test_backoff_escalates_and_caps(hass: HomeAssistant):
 async def test_success_resets_backoff_and_clears_issue(hass: HomeAssistant):
     api = AsyncMock()
     api.register_push_device.side_effect = ScrappApiError("boom")
-    push = AbfallPushClient(hass, "e1", api, _store())
+    push = AbfallPushClient(hass, "e1", api, _store(), ADDRESS)
 
     with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
         await push.async_start()
@@ -177,7 +192,7 @@ async def test_stop_during_inflight_connect_prevents_start(hass: HomeAssistant, 
         return "FCMTOKEN123"
 
     fcm.return_value.checkin_or_register = AsyncMock(side_effect=_blocked_checkin)
-    push = AbfallPushClient(hass, "e1", api, _store())
+    push = AbfallPushClient(hass, "e1", api, _store(), ADDRESS)
 
     with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
         start_task = hass.async_create_task(push.async_start())
@@ -199,7 +214,7 @@ async def test_stop_during_client_start_stops_client(hass: HomeAssistant, fcm):
         await unblock.wait()
 
     fcm.return_value.start = AsyncMock(side_effect=_blocked_start)
-    push = AbfallPushClient(hass, "e1", api, _store())
+    push = AbfallPushClient(hass, "e1", api, _store(), ADDRESS)
 
     with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
         start_task = hass.async_create_task(push.async_start())
@@ -217,7 +232,7 @@ async def test_stop_during_client_start_stops_client(hass: HomeAssistant, fcm):
     fcm.return_value.stop.reset_mock()
     api.register_push_device.reset_mock()
     await push.async_start()
-    api.register_push_device.assert_awaited_once_with("FCMTOKEN123")
+    api.register_push_device.assert_awaited_once_with("FCMTOKEN123", ADDRESS)
     fcm.return_value.start.assert_awaited_once()
     await push.async_stop()
     fcm.return_value.stop.assert_awaited_once()
@@ -227,7 +242,7 @@ async def test_stop_during_client_start_stops_client(hass: HomeAssistant, fcm):
 async def test_start_cancels_pending_retry(hass: HomeAssistant):
     api = AsyncMock()
     api.register_push_device.side_effect = ScrappApiError("boom")
-    push = AbfallPushClient(hass, "e1", api, _store())
+    push = AbfallPushClient(hass, "e1", api, _store(), ADDRESS)
 
     with patch("custom_components.abfall_rp.push.async_call_later") as call_later:
         await push.async_start()

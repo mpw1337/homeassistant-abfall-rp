@@ -11,8 +11,19 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 
-from .api import ScrappApiClient
-from .const import CONF_PUSH_ENABLED, DEFAULT_PUSH_ENABLED, DOMAIN, PLATFORMS
+from .api import PushAddress, ScrappApiClient
+from .const import (
+    CONF_CITY_ID,
+    CONF_CITY_NAME,
+    CONF_DISTRICT_ID,
+    CONF_DISTRICT_NAME,
+    CONF_PUSH_ENABLED,
+    CONF_STREET_ID,
+    CONF_STREET_NAME,
+    DEFAULT_PUSH_ENABLED,
+    DOMAIN,
+    PLATFORMS,
+)
 from .coordinator import AbfallCalendarCoordinator
 from .push import AbfallPushClient
 from .storage import FcmCredentialStore
@@ -45,6 +56,18 @@ def device_info(entry_id: str) -> DeviceInfo:
     )
 
 
+def _push_address(entry: AbfallConfigEntry) -> PushAddress:
+    """Build the address the push registration is bound to from the entry data."""
+    return PushAddress(
+        city_id=entry.data[CONF_CITY_ID],
+        city_name=entry.data[CONF_CITY_NAME],
+        district_id=entry.data[CONF_DISTRICT_ID],
+        district_name=entry.data[CONF_DISTRICT_NAME],
+        street_id=entry.data.get(CONF_STREET_ID),
+        street_name=entry.data.get(CONF_STREET_NAME),
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bool:
     """Set up the coordinator, the platforms and (optionally) the push client."""
     api = ScrappApiClient(async_get_clientsession(hass))
@@ -56,7 +79,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bo
 
     if entry.options.get(CONF_PUSH_ENABLED, DEFAULT_PUSH_ENABLED):
         push = AbfallPushClient(
-            hass, entry.entry_id, api, FcmCredentialStore(hass, entry.entry_id)
+            hass,
+            entry.entry_id,
+            api,
+            FcmCredentialStore(hass, entry.entry_id),
+            _push_address(entry),
         )
         entry.runtime_data.push = push
         entry.async_create_background_task(

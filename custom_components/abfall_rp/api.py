@@ -16,6 +16,11 @@ from .const import API_BASE, TENANT_TOKEN
 _TIMEOUT = aiohttp.ClientTimeout(total=60)
 _FALLBACK_CATEGORY = ("abfuhr", "Abfuhr", "#888888")
 
+# `POST /push_devices` requires a reminder time. It only drives the reminders
+# selected via `tour_categories`, which stays empty here, so the value is inert.
+_REMINDER_HOUR = 18
+_REMINDER_MINUTE = 0
+
 
 @dataclass(slots=True, frozen=True)
 class City:
@@ -47,6 +52,23 @@ class Street:
     id: int
     district_id: int
     name: str
+
+
+@dataclass(slots=True, frozen=True)
+class PushAddress:
+    """The address a push device is bound to in `POST /push_devices`.
+
+    The backend stores every device together with an address and derives the
+    `notification_title` of its messages from it, so the registration mirrors
+    the address of the config entry.
+    """
+
+    city_id: int
+    city_name: str
+    district_id: int
+    district_name: str
+    street_id: int | None
+    street_name: str | None
 
 
 @dataclass(slots=True, frozen=True)
@@ -239,9 +261,18 @@ class ScrappApiClient:
         return False
 
     async def register_push_device(
-        self, device_token: str, *, language: str = "de"
+        self, device_token: str, address: PushAddress, *, language: str = "de"
     ) -> None:
-        """Register an FCM device token with the backend so it receives pushes."""
+        """Register an FCM device token with the backend so it receives pushes.
+
+        Verified against the live backend on 2026-09-03: `time_hour` and
+        `time_minute` are read unguarded by the controller (a missing key answers
+        HTTP 400 `Undefined array key`), and every POST creates a new record
+        instead of updating an existing one -- hence the caller only registers a
+        token that changed. `tour_categories` stays empty on purpose: it selects
+        the collection reminders, which Home Assistant already derives from the
+        calendar, so only the provider's disruption messages remain.
+        """
         payload = {
             "device_token": device_token,
             "push_service": "fcm",
@@ -249,5 +280,14 @@ class ScrappApiClient:
             "language": language,
             "locale": language,
             "enabled": True,
+            "time_hour": _REMINDER_HOUR,
+            "time_minute": _REMINDER_MINUTE,
+            "city_id": address.city_id,
+            "city_str": address.city_name,
+            "district_id": address.district_id,
+            "district_str": address.district_name,
+            "street_id": address.street_id or 0,
+            "street_str": address.street_name or "",
+            "tour_categories": [],
         }
         await self._request("POST", "push_devices", json_body=payload)

@@ -8,6 +8,7 @@ import pytest
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.abfall_rp.api import (
+    PushAddress,
     ScrappApiClient,
     ScrappApiError,
     ScrappAuthError,
@@ -24,6 +25,24 @@ if TYPE_CHECKING:
     )
 
 TOKEN = {"tenant_token": TENANT_TOKEN}
+
+# The two addresses verified against the live backend on 2026-09-03.
+SCHIFFERSTADT = PushAddress(
+    city_id=84,
+    city_name="Schifferstadt",
+    district_id=759,
+    district_name="Schifferstadt",
+    street_id=3696,
+    street_name="Adelheid-Braun-Straße",
+)
+BOBENHEIM = PushAddress(
+    city_id=60,
+    city_name="Bobenheim-Roxheim",
+    district_id=724,
+    district_name="Bobenheim-Roxheim",
+    street_id=None,
+    street_name=None,
+)
 
 
 @pytest.fixture
@@ -185,7 +204,7 @@ async def test_register_push_device_posts_payload(
     client, aioclient_mock: AiohttpClientMocker
 ):
     aioclient_mock.post(f"{API_BASE}/push_devices", params=TOKEN, json={"id": 1})
-    await client.register_push_device("FCMTOKEN123")
+    await client.register_push_device("FCMTOKEN123", SCHIFFERSTADT)
     assert aioclient_mock.call_count == 1
     method, url, data, _headers = aioclient_mock.mock_calls[0]
     assert method == "POST"
@@ -197,4 +216,28 @@ async def test_register_push_device_posts_payload(
         "language": "de",
         "locale": "de",
         "enabled": True,
+        # Mandatory: the backend reads both keys unguarded and answers HTTP 400
+        # `Undefined array key "time_hour"` when they are missing.
+        "time_hour": 18,
+        "time_minute": 0,
+        "city_id": 84,
+        "city_str": "Schifferstadt",
+        "district_id": 759,
+        "district_str": "Schifferstadt",
+        "street_id": 3696,
+        "street_str": "Adelheid-Braun-Straße",
+        "tour_categories": [],
     }
+
+
+async def test_register_push_device_sends_zeroes_without_street(
+    client, aioclient_mock: AiohttpClientMocker
+):
+    """A district without streets registers street_id 0 and an empty street_str."""
+    aioclient_mock.post(f"{API_BASE}/push_devices", params=TOKEN, json={"id": 2})
+    await client.register_push_device("FCMTOKEN456", BOBENHEIM)
+    _method, _url, data, _headers = aioclient_mock.mock_calls[0]
+    assert data["street_id"] == 0
+    assert data["street_str"] == ""
+    assert data["district_id"] == 724
+    assert data["district_str"] == "Bobenheim-Roxheim"
