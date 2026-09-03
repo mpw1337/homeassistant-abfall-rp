@@ -1,0 +1,14 @@
+{"id": 3696, "district_id": 759, "name": "Adelheid-Braun-Straße", "tours": [
+  {"id": 949, "object_no": "Schifferstadt_Schadstoffmobil", "title": "Tour Schifferstadt - Schadstoffmobil",
+   "have_time": 1, "is_valid": true, "validation_errors": null,
+   "dates": [
+     {"id": 18649, "tour_id": 949, "period_id": 5, "start_at": "2026-09-12T06:00:00.000000Z", "end_at": "2026-09-12T10:00:00.000000Z", "location": "Parkplatz Wilfried-Dietrich-Halle, Am Sportzentrum"},
+     {"id": 18650, "tour_id": 949, "period_id": 5, "start_at": "2026-12-05T07:00:00.000000Z", "end_at": "2026-12-05T11:00:00.000000Z", "location": "Parkplatz Wilfried-Dietrich-Halle, Am Sportzentrum"}],
+   "categories": [{"id": 7, "title": "Schadstoffmobil", "slug": "schadstoffmobil", "color": "#e30027", "text_color": "#ffffff", "icon_url": "https://rhein-pfalz-kreis.abfall-app.net/tenancy/assets/6/conversions/x-thumb.jpg"}]},
+  {"id": 1515, "object_no": "4_2026_Restabfall", "title": "Tour 4 - 2026 - Restabfall",
+   "have_time": 0, "is_valid": false, "validation_errors": null,
+   "dates": [
+     {"id": 17105, "tour_id": 1515, "period_id": 5, "start_at": "2026-01-09T05:00:00.000000Z", "end_at": null, "location": null},
+     {"id": 17155, "tour_id": 1515, "period_id": 5, "start_at": "2026-01-22T05:00:00.000000Z", "end_at": null, "location": null}],
+   "categories": [{"id": 1, "title": "Restabfall", "slug": "restabfall", "color": "#717b81", "text_color": "#ffffff", "icon_url": "https://rhein-pfalz-kreis.abfall-app.net/tenancy/assets/57/conversions/Restabfall-thumb.jpg"}]}
+ ]}

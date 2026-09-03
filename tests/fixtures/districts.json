@@ -1,0 +1,5 @@
+{"data": [
+  {"id": 724, "city_id": 60, "postcode": "67240", "name": "Bobenheim-Roxheim", "streets_count": 0},
+  {"id": 759, "city_id": 84, "postcode": "67105", "name": "Schifferstadt", "streets_count": 239}],
+ "links": {"first": null, "last": null, "prev": null, "next": null},
+ "meta": {"current_page": 1, "from": 1, "last_page": 1, "per_page": 20, "to": 2, "total": -1}}

@@ -1,0 +1,17 @@
+{"data": [
+  {"id": 1528, "object_no": "6_2026_Restabfall", "title": "Tour 6 - 2026 - Restabfall", "have_time": 0, "is_valid": false, "validation_errors": null,
+   "districts": [{"id": 735, "city_id": 71, "postcode": "67259", "name": "Beindersheim"}, {"id": 724, "city_id": 60, "postcode": "67240", "name": "Bobenheim-Roxheim"}],
+   "dates": [{"id": 18495, "tour_id": 1528, "period_id": 5, "start_at": "2026-12-29T05:00:00.000000Z", "end_at": null, "location": null},
+             {"id": 18545, "tour_id": 1528, "period_id": 6, "start_at": "2027-01-11T05:00:00.000000Z", "end_at": null, "location": null}],
+   "categories": [{"id": 1, "title": "Restabfall", "slug": "restabfall", "color": "#717b81", "text_color": "#ffffff", "icon_url": null}]},
+  {"id": 928, "object_no": "Bobenheim-Roxheim_Schadstoffmobil", "title": "Tour Bobenheim-Roxheim - Schadstoffmobil", "have_time": 1, "is_valid": true, "validation_errors": null,
+   "districts": [{"id": 724, "city_id": 60, "postcode": "67240", "name": "Bobenheim-Roxheim"}],
+   "dates": [{"id": 18582, "tour_id": 928, "period_id": 5, "start_at": "2026-11-21T07:00:00.000000Z", "end_at": "2026-11-21T09:30:00.000000Z", "location": "Parkplatz Rathaus, Roxheimer Straße"}],
+   "categories": [{"id": 7, "title": "Schadstoffmobil", "slug": "schadstoffmobil", "color": "#e30027", "text_color": "#ffffff", "icon_url": null}]},
+  {"id": 1515, "object_no": "4_2026_Restabfall", "title": "Tour 4 - 2026 - Restabfall", "have_time": 0, "is_valid": false, "validation_errors": null,
+   "districts": [{"id": 765, "city_id": 94, "postcode": "67105", "name": "Schifferstadt Bezirke I bis IV"}, {"id": 759, "city_id": 84, "postcode": "67105", "name": "Schifferstadt"}],
+   "dates": [{"id": 18535, "tour_id": 1515, "period_id": 6, "start_at": "2027-01-08T05:00:00.000000Z", "end_at": null, "location": null}],
+   "categories": [{"id": 1, "title": "Restabfall", "slug": "restabfall", "color": "#717b81", "text_color": "#ffffff", "icon_url": null}]}
+ ],
+ "links": {"first": null, "last": null, "prev": null, "next": null},
+ "meta": {"current_page": 1, "from": 1, "last_page": 1, "per_page": 20, "to": 3, "total": -1}}

@@ -1,0 +1,200 @@
+# tests/test_api.py
+"""Tests for the SCRAPP backend client."""
+
+from http import HTTPStatus
+from typing import TYPE_CHECKING
+
+import pytest
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from custom_components.abfall_rp.api import (
+    ScrappApiClient,
+    ScrappApiError,
+    ScrappAuthError,
+    tours_to_events,
+)
+from custom_components.abfall_rp.const import API_BASE, TENANT_TOKEN
+
+from .conftest import load_fixture_json
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMocker,
+    )
+
+TOKEN = {"tenant_token": TENANT_TOKEN}
+
+
+@pytest.fixture
+async def client(
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,  # noqa: ARG001 - must patch before the session exists
+) -> ScrappApiClient:
+    """Client on HA's shared session, created after aioclient_mock is active."""
+    return ScrappApiClient(async_get_clientsession(hass))
+
+
+async def test_get_cities_parses_envelope(client, aioclient_mock: AiohttpClientMocker):
+    aioclient_mock.get(
+        f"{API_BASE}/cities",
+        params={**TOKEN, "limit": "-1"},
+        json=load_fixture_json("cities"),
+    )
+    cities = await client.get_cities()
+    assert [(c.id, c.name) for c in cities] == [
+        (60, "Bobenheim-Roxheim"),
+        (84, "Schifferstadt"),
+    ]
+
+
+async def test_get_districts_filters_client_side_and_reads_streets_count(
+    client, aioclient_mock: AiohttpClientMocker
+):
+    aioclient_mock.get(
+        f"{API_BASE}/districts",
+        params={**TOKEN, "limit": "-1", "include": "streetsCount"},
+        json=load_fixture_json("districts"),
+    )
+    assert [(d.id, d.streets_count) for d in await client.get_districts(84)] == [
+        (759, 239)
+    ]
+    assert [(d.id, d.streets_count) for d in await client.get_districts(60)] == [
+        (724, 0)
+    ]
+
+
+async def test_get_streets_uses_single_district_resource(
+    client, aioclient_mock: AiohttpClientMocker
+):
+    aioclient_mock.get(
+        f"{API_BASE}/districts/759",
+        params={**TOKEN, "include": "streets"},
+        json=load_fixture_json("district_759_streets"),
+    )
+    streets = await client.get_streets(759)
+    assert [(s.id, s.district_id, s.name) for s in streets] == [
+        (3696, 759, "Adelheid-Braun-Straße"),
+        (3697, 759, "Akazienweg"),
+    ]
+
+
+async def test_events_for_street_address(client, aioclient_mock: AiohttpClientMocker):
+    aioclient_mock.get(
+        f"{API_BASE}/streets/3696",
+        params={**TOKEN, "include": "tours.dates,tours.categories"},
+        json=load_fixture_json("street_3696_tours"),
+    )
+    events = await client.get_collection_events(759, 3696)
+    assert len(events) == 4
+    assert [e.start for e in events] == sorted(e.start for e in events)
+    rest = [e for e in events if e.category.slug == "restabfall"]
+    assert rest[0].all_day is True
+    assert rest[0].end is None
+    assert rest[0].start.tzinfo is not None
+    assert rest[0].start.isoformat() == "2026-01-09T05:00:00+00:00"
+    hazmat = next(e for e in events if e.category.slug == "schadstoffmobil")
+    assert hazmat.all_day is False
+    assert hazmat.end is not None
+    assert hazmat.location == "Parkplatz Wilfried-Dietrich-Halle, Am Sportzentrum"
+    assert hazmat.category.color == "#e30027"
+
+
+async def test_events_for_district_address_filters_bound_tours(
+    client, aioclient_mock: AiohttpClientMocker
+):
+    aioclient_mock.get(
+        f"{API_BASE}/tours",
+        params={**TOKEN, "limit": "-1", "include": "districts,dates,categories"},
+        json=load_fixture_json("tours_districts"),
+    )
+    events = await client.get_collection_events(724, None)
+    assert {e.tour_id for e in events} == {1528, 928}
+    assert len(events) == 3
+
+
+def test_tours_to_events_without_category_falls_back():
+    tour = {
+        "id": 1,
+        "title": "T",
+        "have_time": 0,
+        "categories": [],
+        "dates": [
+            {"start_at": "2026-05-01T04:00:00.000000Z", "end_at": None, "location": ""}
+        ],
+    }
+    events = tours_to_events([tour])
+    assert events[0].category.slug == "abfuhr"
+    assert events[0].location is None
+
+
+async def test_403_raises_auth_error(client, aioclient_mock: AiohttpClientMocker):
+    aioclient_mock.get(
+        f"{API_BASE}/cities",
+        params={**TOKEN, "limit": "-1"},
+        status=HTTPStatus.FORBIDDEN,
+        text="Forbidden",
+    )
+    with pytest.raises(ScrappAuthError):
+        await client.get_cities()
+
+
+async def test_html_body_raises_api_error(client, aioclient_mock: AiohttpClientMocker):
+    aioclient_mock.get(
+        f"{API_BASE}/cities",
+        params={**TOKEN, "limit": "-1"},
+        text='<!doctype html><html lang="de"></html>',
+    )
+    with pytest.raises(ScrappApiError, match="expected JSON"):
+        await client.get_cities()
+
+
+async def test_error_envelope_raises_api_error(
+    client, aioclient_mock: AiohttpClientMocker
+):
+    aioclient_mock.get(
+        f"{API_BASE}/tours/999999",
+        params={**TOKEN, "include": "dates"},
+        status=HTTPStatus.BAD_REQUEST,
+        json={
+            "error": True,
+            "message": "No query results for model [App\\Models\\Tour] 999999",
+        },
+    )
+    with pytest.raises(ScrappApiError, match="No query results"):
+        await client._get_one("tours/999999", include="dates")
+
+
+async def test_is_maintenance(client, aioclient_mock: AiohttpClientMocker):
+    aioclient_mock.get(
+        f"{API_BASE}/settings",
+        params={**TOKEN, "limit": "-1"},
+        json=load_fixture_json("settings"),
+    )
+    assert await client.get_is_maintenance() is False
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(
+        f"{API_BASE}/settings",
+        params={**TOKEN, "limit": "-1"},
+        json={"data": [{"id": 2, "key": "is_maintenance", "value": "1"}]},
+    )
+    assert await client.get_is_maintenance() is True
+
+
+async def test_register_push_device_posts_payload(
+    client, aioclient_mock: AiohttpClientMocker
+):
+    aioclient_mock.post(f"{API_BASE}/push_devices", params=TOKEN, json={"id": 1})
+    await client.register_push_device("FCMTOKEN123")
+    assert aioclient_mock.call_count == 1
+    method, url, data, _headers = aioclient_mock.mock_calls[0]
+    assert method == "POST"
+    assert url.query["tenant_token"] == TENANT_TOKEN
+    assert data == {
+        "device_token": "FCMTOKEN123",
+        "push_service": "fcm",
+        "platform": "android",
+        "language": "de",
+        "locale": "de",
+        "enabled": True,
+    }
