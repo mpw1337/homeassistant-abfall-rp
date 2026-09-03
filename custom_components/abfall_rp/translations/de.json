@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Stadt / Gemeinde wählen",
+        "data": { "city_id": "Stadt / Gemeinde" }
+      },
+      "district": {
+        "title": "Ortsteil wählen",
+        "description": "Ortsteil in {city}.",
+        "data": { "district_id": "Ortsteil" }
+      },
+      "street": {
+        "title": "Straße wählen",
+        "description": "In {district} werden die Touren je Straße geführt.",
+        "data": { "street_id": "Straße" }
+      }
+    },
+    "abort": {
+      "cannot_connect": "Verbindung zum Abfall-Backend fehlgeschlagen.",
+      "already_configured": "Diese Adresse ist bereits eingerichtet.",
+      "unknown": "Unerwarteter Fehler beim Laden der Adressdaten."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen",
+        "data": {
+          "update_interval_hours": "Aktualisierung der Termine (Stunden)",
+          "push_enabled": "Push-Meldungen empfangen"
+        }
+      }
+    }
+  },
+  "issues": {
+    "push_registration_failed": {
+      "title": "Push-Meldungen: Registrierung fehlgeschlagen",
+      "description": "Der FCM-Push-Client konnte nicht gestartet oder beim Abfall-Backend registriert werden ({error}). Die Abfuhrtermine funktionieren weiter; die Integration versucht es automatisch erneut."
+    }
+  }
+}

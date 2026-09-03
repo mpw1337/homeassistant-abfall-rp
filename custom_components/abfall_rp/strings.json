@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose municipality",
+        "data": { "city_id": "Municipality" }
+      },
+      "district": {
+        "title": "Choose district",
+        "description": "District in {city}.",
+        "data": { "district_id": "District" }
+      },
+      "street": {
+        "title": "Choose street",
+        "description": "In {district} tours are managed per street.",
+        "data": { "street_id": "Street" }
+      }
+    },
+    "abort": {
+      "cannot_connect": "Could not reach the waste-collection backend.",
+      "already_configured": "This address is already configured.",
+      "unknown": "Unexpected error while loading the address data."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "data": {
+          "update_interval_hours": "Schedule refresh interval (hours)",
+          "push_enabled": "Receive push messages"
+        }
+      }
+    }
+  },
+  "issues": {
+    "push_registration_failed": {
+      "title": "Push messages: registration failed",
+      "description": "The FCM push client could not start or register with the backend ({error}). The collection schedule keeps working; the integration retries automatically."
+    }
+  }
+}
