@@ -1,4 +1,4 @@
-# custom_components/abfall_rp/__init__.py
+# custom_components/abfall_rp/__init__.py  (complete file)
 """The abfall_rp integration."""
 
 from __future__ import annotations
@@ -8,13 +8,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 
-from .const import DOMAIN
+from .api import ScrappApiClient
+from .const import CONF_PUSH_ENABLED, DEFAULT_PUSH_ENABLED, DOMAIN, PLATFORMS
+from .coordinator import AbfallCalendarCoordinator
+from .push import AbfallPushClient
+from .storage import FcmCredentialStore
 
 if TYPE_CHECKING:
-    from .coordinator import AbfallCalendarCoordinator
-    from .push import AbfallPushClient
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,3 +43,30 @@ def device_info(entry_id: str) -> DeviceInfo:
         manufacturer="EBA Rhein-Pfalz-Kreis / DevLabor SCRAPP",
         configuration_url="https://rhein-pfalz-kreis.abfall-app.net",
     )
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bool:
+    """Set up the coordinator, the platforms and (optionally) the push client."""
+    api = ScrappApiClient(async_get_clientsession(hass))
+    coordinator = AbfallCalendarCoordinator(hass, entry, api)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = AbfallRuntimeData(coordinator=coordinator)
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    if entry.options.get(CONF_PUSH_ENABLED, DEFAULT_PUSH_ENABLED):
+        push = AbfallPushClient(
+            hass, entry.entry_id, api, FcmCredentialStore(hass, entry.entry_id)
+        )
+        entry.runtime_data.push = push
+        entry.async_create_background_task(
+            hass, push.async_start(), name=f"{DOMAIN} push start"
+        )
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bool:
+    """Stop the push client and unload the platforms."""
+    if entry.runtime_data.push is not None:
+        await entry.runtime_data.push.async_stop()
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
