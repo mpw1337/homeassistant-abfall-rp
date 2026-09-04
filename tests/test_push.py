@@ -17,6 +17,9 @@ from custom_components.abfall_rp.const import (
 from custom_components.abfall_rp.push import AbfallPushClient, parse_fcm_payload
 from custom_components.abfall_rp.storage import StoredPushData
 
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
 ADDRESS = PushAddress(
     city_id=84,
     city_name="Schifferstadt",
@@ -25,9 +28,6 @@ ADDRESS = PushAddress(
     street_id=3696,
     street_name="Adelheid-Braun-Straße",
 )
-
-if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
 
 
 @pytest.fixture

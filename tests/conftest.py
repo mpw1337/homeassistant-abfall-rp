@@ -1,4 +1,3 @@
-# tests/conftest.py
 """Shared fixtures for the abfall_rp tests."""
 
 from __future__ import annotations

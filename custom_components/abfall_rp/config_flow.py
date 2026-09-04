@@ -1,4 +1,3 @@
-# custom_components/abfall_rp/config_flow.py
 """Config flow: city -> district -> (street, only where the district has streets)."""
 
 from __future__ import annotations

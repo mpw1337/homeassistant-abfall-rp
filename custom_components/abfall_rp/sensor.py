@@ -1,4 +1,3 @@
-# custom_components/abfall_rp/sensor.py
 """Per-category 'next collection' sensors and the last-push-message sensor."""
 
 from __future__ import annotations

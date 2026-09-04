@@ -1,4 +1,3 @@
-# tests/test_config_flow.py
 """Tests for the config and options flows."""
 
 from typing import TYPE_CHECKING

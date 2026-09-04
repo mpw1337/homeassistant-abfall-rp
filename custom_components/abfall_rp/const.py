@@ -1,4 +1,3 @@
-# custom_components/abfall_rp/const.py
 """Constants for the abfall_rp integration."""
 
 from __future__ import annotations

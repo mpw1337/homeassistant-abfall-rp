@@ -1,4 +1,3 @@
-# tests/test_api.py
 """Tests for the SCRAPP backend client."""
 
 from http import HTTPStatus

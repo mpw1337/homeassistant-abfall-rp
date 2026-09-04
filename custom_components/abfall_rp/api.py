@@ -1,4 +1,3 @@
-# custom_components/abfall_rp/api.py
 """HTTP client for the SCRAPP waste-collection backend (tenant rhein-pfalz-kreis)."""
 
 from __future__ import annotations
@@ -58,9 +57,9 @@ class Street:
 class PushAddress:
     """The address a push device is bound to in `POST /push_devices`.
 
-    The backend stores every device together with an address and derives the
-    `notification_title` of its messages from it, so the registration mirrors
-    the address of the config entry.
+    Verified on the live backend: it stores an address with every device and
+    rejects the POST without one, so the registration mirrors the address of
+    the config entry.
     """
 
     city_id: int
@@ -265,13 +264,15 @@ class ScrappApiClient:
     ) -> None:
         """Register an FCM device token with the backend so it receives pushes.
 
-        Verified against the live backend on 2026-09-03: `time_hour` and
-        `time_minute` are read unguarded by the controller (a missing key answers
-        HTTP 400 `Undefined array key`), and every POST creates a new record
-        instead of updating an existing one -- hence the caller only registers a
-        token that changed. `tour_categories` stays empty on purpose: it selects
-        the collection reminders, which Home Assistant already derives from the
-        calendar, so only the provider's disruption messages remain.
+        Verified against the live backend on 2026-09-03: a missing `time_hour`
+        answers HTTP 400 `Undefined array key`, so that key is mandatory;
+        `time_minute` is sent alongside it because the backend evidently reads
+        both keys the same way (inferred, not directly observed). Every POST
+        creates a new record instead of updating an existing one -- hence the
+        caller only registers a token that changed. `tour_categories` stays
+        empty on purpose: it selects the collection reminders, which Home
+        Assistant already derives from the calendar, so only the provider's
+        disruption messages remain.
         """
         payload = {
             "device_token": device_token,
@@ -286,6 +287,7 @@ class ScrappApiClient:
             "city_str": address.city_name,
             "district_id": address.district_id,
             "district_str": address.district_name,
+            # Convention for districts without streets (no street selected).
             "street_id": address.street_id or 0,
             "street_str": address.street_name or "",
             "tour_categories": [],

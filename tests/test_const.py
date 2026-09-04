@@ -1,4 +1,3 @@
-# tests/test_const.py
 """Smoke test for the constants module."""
 
 from custom_components.abfall_rp import const

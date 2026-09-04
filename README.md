@@ -20,6 +20,18 @@ die Straße abgefragt.
 `scripts/setup`, dann `scripts/develop` (HA unter http://localhost:8123). Tests:
 `PYTHONPATH=$PWD .venv/bin/pytest`. Design: `docs/superpowers/specs/2026-09-03-abfall-rp-integration-design.md`.
 
+## Optionen und bekannte Grenzen
+
+- Optionen: Aktualisierungsintervall (1–168 h) und Push-Schalter.
+- Jeder `POST /push_devices` legt einen neuen Datensatz an, ein Abmelde-Endpunkt
+  ist nicht bekannt → Entfernen und Neu-Anlegen des Eintrags hinterlässt einen
+  verwaisten Geräte-Datensatz beim Backend.
+- Eine Abfallart, die erst nach der Einrichtung neu auftaucht, wird erst nach
+  einem Neuladen des Eintrags als Sensor angelegt.
+- Der Sensor „Letzte Meldung" ist nach einem HA-Neustart `unknown`, bis die
+  erste Push-Nachricht eintrifft.
+- Die erste echte Push-Nachricht (genaue Payload-Form) ist noch nicht erfasst.
+
 ## Verifiziert am 2026-09-03
 
 Live-Test gegen einen echten Home-Assistant-Prozess (Version 2026.9.0, Python 3.14.4,
@@ -61,9 +73,11 @@ abgelehnt:
 push_devices: Undefined array key "time_hour" (HTTP 400)
 ```
 
-Das Backend liest `time_hour` und `time_minute` ungeprüft und benötigt zusätzlich die
-Adresse des Geräts sowie eine (hier bewusst leere) Kategorienliste. Der akzeptierte
-Payload von `POST /push_devices`:
+Beobachtet ist nur, dass `time_hour` Pflicht ist (der HTTP-400-Fehler nennt genau
+diesen Schlüssel); `time_minute` wird mitgeschickt, weil das Backend beide Schlüssel
+offenbar gleich behandelt (nicht direkt beobachtet, sondern abgeleitet). Zusätzlich
+benötigt wird die Adresse des Geräts sowie eine (hier bewusst leere) Kategorienliste.
+Der akzeptierte Payload von `POST /push_devices`:
 
 | Feld | Beispielwert |
 |---|---|
@@ -72,15 +86,16 @@ Payload von `POST /push_devices`:
 | `platform` | `"android"` |
 | `language` / `locale` | `"de"` |
 | `enabled` | `true` |
-| `time_hour` / `time_minute` | `18` / `0` (Pflichtfeld, aber wirkungslos, siehe unten) |
+| `time_hour` / `time_minute` | `18` / `0` (`time_hour` beobachtet als Pflichtfeld, `time_minute` vermutlich ebenso; beide wirkungslos, siehe unten) |
 | `city_id` / `city_str` | `84` / `"Schifferstadt"` |
 | `district_id` / `district_str` | `759` / `"Schifferstadt"` |
 | `street_id` / `street_str` | `3696` / `"Adelheid-Braun-Straße"` (bzw. `0` / `""` ohne Straße) |
 | `tour_categories` | `[]` |
 
-Der HTTP-Status der erfolgreichen Anfrage wird von der Bibliothek nicht separat
-geloggt; das Gelingen ergibt sich aus der Log-Zeile „FCM-Token beim Abfall-Backend
-registriert" direkt nach dem POST, ohne folgende Fehlermeldung.
+Der HTTP-Status der erfolgreichen Anfrage wird von der Integration selbst nicht
+separat geloggt (`ScrappApiClient._request` protokolliert ihn nicht); das Gelingen
+ergibt sich aus der Log-Zeile „FCM-Token beim Abfall-Backend registriert" direkt
+nach dem POST, ohne folgende Fehlermeldung.
 
 Damit ist auch die im Design offene Frage beantwortet: Die Registrierung ist an eine
 Adresse gebunden, keine Tenant-weite Broadcast-Anmeldung, und jeder POST legt einen
