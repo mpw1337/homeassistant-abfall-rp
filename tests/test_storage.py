@@ -19,3 +19,16 @@ async def test_roundtrip(hass: HomeAssistant, hass_storage):
     assert loaded.credentials == {"fcm": {"registration": {"token": "T1"}}}
     assert loaded.registered_token == "T1"  # noqa: S105
     assert "abfall_rp.fcm_e1" in hass_storage
+
+
+async def test_async_remove_deletes_the_store(hass: HomeAssistant, hass_storage):
+    store = FcmCredentialStore(hass, "e1")
+    await store.async_save_credentials({"fcm": {"registration": {"token": "T1"}}})
+    assert "abfall_rp.fcm_e1" in hass_storage
+
+    await store.async_remove()
+
+    assert "abfall_rp.fcm_e1" not in hass_storage
+    assert await FcmCredentialStore(hass, "e1").async_load() == StoredPushData(
+        None, None
+    )

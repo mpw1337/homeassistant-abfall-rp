@@ -1,13 +1,12 @@
-# custom_components/abfall_rp/__init__.py  (complete file)
 """The abfall_rp integration."""
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 
@@ -22,6 +21,7 @@ from .const import (
     CONF_STREET_NAME,
     DEFAULT_PUSH_ENABLED,
     DOMAIN,
+    ISSUE_PUSH_REGISTRATION,
     PLATFORMS,
 )
 from .coordinator import AbfallCalendarCoordinator
@@ -30,8 +30,6 @@ from .storage import FcmCredentialStore
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-
-_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -93,7 +91,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bo
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bool:
-    """Stop the push client and unload the platforms."""
-    if entry.runtime_data.push is not None:
+    """Unload the platforms and, only then, stop the push client."""
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok and entry.runtime_data.push is not None:
         await entry.runtime_data.push.async_stop()
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> None:
+    """Drop the FCM credentials (key material) and any leftover repair issue."""
+    await FcmCredentialStore(hass, entry.entry_id).async_remove()
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_PUSH_REGISTRATION}_{entry.entry_id}")

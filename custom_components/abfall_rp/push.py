@@ -126,10 +126,9 @@ class AbfallPushClient:
             self._retry_delay = min(self._retry_delay * 2, _RETRY_MAX_SECONDS)
             return
         if self._stopping:
-            # async_stop() ran while we were still connecting: undo the connect
-            # instead of leaving a live FCM socket behind after the entry unloads.
-            if self._client is not None and self._started:
-                await self._client.stop()
+            # async_stop() ran while we were still connecting. _async_connect
+            # already stopped whatever it had started, so only the bookkeeping
+            # is left to undo here.
             self._started = False
             self._client = None
             return
@@ -184,6 +183,9 @@ class AbfallPushClient:
             await self._client.stop()
         self._started = False
         self._client = None
+        # Nothing retries any more, so a registration warning would outlive its
+        # cause (the issue is non-persistent but survives a reload).
+        ir.async_delete_issue(self._hass, DOMAIN, self._issue_id)
 
     def _on_credentials_updated(self, credentials: dict[str, Any]) -> None:
         self._hass.async_create_task(self._store.async_save_credentials(credentials))

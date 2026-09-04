@@ -1,4 +1,3 @@
-# tests/test_init.py
 """Integration tests: set up a real entry with a mocked backend."""
 
 from datetime import timedelta
@@ -132,6 +131,39 @@ async def test_setup_starts_push_when_enabled(hass: HomeAssistant):
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         stop.assert_awaited_once()
+
+
+async def test_remove_entry_deletes_the_fcm_credential_store(
+    hass: HomeAssistant, hass_storage
+):
+    """Removing the entry must not orphan FCM key material in `.storage`."""
+    entry = _entry(**{CONF_PUSH_ENABLED: True})
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.abfall_rp.ScrappApiClient") as api_cls,
+        patch(
+            "custom_components.abfall_rp.push.AbfallPushClient.async_start",
+            new=AsyncMock(),
+        ),
+        patch(
+            "custom_components.abfall_rp.push.AbfallPushClient.async_stop",
+            new=AsyncMock(),
+        ),
+    ):
+        api_cls.return_value.get_collection_events = AsyncMock(return_value=[])
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        await entry.runtime_data.push._store.async_save_credentials(
+            {"fcm": {"registration": {"token": "T1"}}}
+        )
+        storage_key = f"abfall_rp.fcm_{entry.entry_id}"
+        assert storage_key in hass_storage
+
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert storage_key not in hass_storage
 
 
 async def test_backend_failure_on_setup_retries(hass: HomeAssistant):

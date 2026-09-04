@@ -1,4 +1,3 @@
-# custom_components/abfall_rp/calendar.py
 """Calendar entity exposing the collection schedule."""
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import AbfallConfigEntry, device_info
-from .coordinator import AbfallCalendarCoordinator, event_end
+from .coordinator import AbfallCalendarCoordinator, event_end, event_start
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -37,7 +36,7 @@ def to_calendar_event(event: CollectionEvent) -> CalendarEvent:
     if event.location:
         summary = f"{event.category.title} ({event.location})"
     if event.all_day:
-        day = dt_util.as_local(event.start).date()
+        day = dt_util.as_local(event_start(event)).date()
         return CalendarEvent(
             start=day,
             end=day + timedelta(days=1),
@@ -82,5 +81,5 @@ class AbfallCalendarEntity(
         return [
             to_calendar_event(event)
             for event in self.coordinator.data or []
-            if event.start < end_date and event_end(event) > start_date
+            if event_start(event) < end_date and event_end(event) > start_date
         ]

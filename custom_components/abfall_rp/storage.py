@@ -56,3 +56,8 @@ class FcmCredentialStore:
     async def async_save_registered_token(self, token: str) -> None:
         """Remember which token was successfully POSTed to the backend."""
         await self._async_update("registered_token", token)
+
+    async def async_remove(self) -> None:
+        """Delete the store; the credentials contain FCM key material."""
+        self._data = None
+        await self._store.async_remove()

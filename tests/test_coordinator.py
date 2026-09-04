@@ -2,10 +2,13 @@
 
 from datetime import timedelta
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.abfall_rp.api import (
     Category,
@@ -98,6 +101,40 @@ async def test_maintenance_keeps_last_data(hass: HomeAssistant):
     api.get_is_maintenance.return_value = False
     await coordinator.async_refresh()
     assert coordinator.last_update_success is False
+
+
+async def test_listener_refreshed_at_event_end_boundary(hass: HomeAssistant):
+    """Sensors must not go stale between refreshes: verify the day-boundary timer.
+
+    Regression test for the "next collection" sensors showing a past date for
+    up to one refresh interval (CoordinatorEntity only re-renders on updates).
+    """
+    now = dt_util.utcnow()
+    boundary = now + timedelta(hours=2)
+    event = CollectionEvent(
+        start=now - timedelta(hours=1),
+        end=boundary,
+        all_day=False,
+        category=REST,
+        location=None,
+        tour_id=1,
+        tour_title="Tour",
+    )
+    api = AsyncMock()
+    api.get_collection_events.return_value = [event]
+    entry = _entry()
+    entry.add_to_hass(hass)
+    coordinator = AbfallCalendarCoordinator(hass, entry, api)
+    await coordinator.async_refresh()
+
+    listener = MagicMock()
+    coordinator.async_add_listener(listener)
+
+    async_fire_time_changed(hass, boundary + timedelta(seconds=1))
+    await hass.async_block_till_done()
+
+    listener.assert_called_once()
+    await coordinator.async_shutdown()
 
 
 async def test_auth_error_fails_update_without_reauth(hass: HomeAssistant):

@@ -1,4 +1,3 @@
-# tests/test_entities.py
 """Tests for the calendar and sensor entities."""
 
 from datetime import date, timedelta
@@ -85,6 +84,22 @@ async def test_get_events_filters_window(hass: HomeAssistant):
     )
     assert len(got) == 1
     assert isinstance(got[0].start, date)
+
+
+async def test_get_events_window_includes_all_day_event_before_its_local_start_time(
+    hass: HomeAssistant,
+):
+    """The window test must use the local-midnight start, not the 06:00 backend time."""
+    day = dt_util.start_of_local_day() + timedelta(days=2)
+    backend_start = dt_util.as_utc(day + timedelta(hours=6))
+    coordinator = await _coordinator(hass, [_event(PAPER, backend_start)])
+
+    got = await AbfallCalendarEntity(coordinator, "e1").async_get_events(
+        hass, dt_util.as_utc(day), dt_util.as_utc(day + timedelta(hours=6))
+    )
+
+    assert len(got) == 1
+    assert got[0].start == day.date()
 
 
 async def test_next_collection_sensor(hass: HomeAssistant):
