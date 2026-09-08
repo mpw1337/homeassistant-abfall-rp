@@ -3,10 +3,10 @@
   "name": "Abfall Rhein-Pfalz-Kreis",
   "codeowners": ["@mpw1337"],
   "config_flow": true,
-  "documentation": "https://github.com/mpw1337/ha-abfall-rp",
+  "documentation": "https://github.com/mpw1337/homeassistant-abfall-rp",
   "integration_type": "service",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/mpw1337/ha-abfall-rp/issues",
+  "issue_tracker": "https://github.com/mpw1337/homeassistant-abfall-rp/issues",
   "requirements": ["firebase-messaging>=0.4.5"],
   "version": "0.1.0"
 }
