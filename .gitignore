@@ -4,13 +4,38 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 *.egg-info/
 .coverage
+.coverage.*
+coverage.xml
+htmlcov/
+build/
+dist/
 
 # Home Assistant runtime config (keep only what we track explicitly)
+# Covers config/.storage/ with the FCM credentials and any home-assistant*.log.
 config/*
 !config/configuration.yaml
 !config/www/.gitkeep
 
+# Agent tooling: worktrees (each with its own .venv), local-only settings
+.claude/worktrees/
+.claude/settings.local.json
+.superpowers/
+
+# Secrets / local environment
+.env
+.env.*
+secrets.yaml
+*.pem
+*.key
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
 # Scratch / build
 node_modules/
+*.log
