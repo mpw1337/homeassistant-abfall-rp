@@ -5,8 +5,25 @@ Custom-Integration `abfall_rp` für das Backend der „Abfall-App Rhein-Pfalz-Kr
 
 - einen Kalender `calendar.abfall_rhein_pfalz_kreis_abfuhrtermine` mit allen Abfuhrterminen der gewählten Adresse,
 - je Abfallart einen Sensor „nächste Leerung" (z. B. `sensor.abfall_rhein_pfalz_kreis_restabfall`),
-- Störungs-/Hinweismeldungen des Entsorgers als `event.abfall_rhein_pfalz_kreis_storungsmeldung`,
-  Bus-Event `abfall_rp_disruption` und Sensor „Letzte Meldung" — empfangen headless per FCM.
+- Meldungen des Entsorgers als `event.abfall_rhein_pfalz_kreis_storungsmeldung`, Bus-Event
+  `abfall_rp_disruption` und Sensor „Letzte Meldung" — empfangen headless per FCM und
+  zusätzlich aus der Rubrik „Aktuelles" (Abfrage alle 30 Minuten).
+
+## Meldungen
+
+| `event_type` (Bus-Event: `type`) | Bedeutung |
+|---|---|
+| `stoerung` | Text deutet auf Ausfall, Verschiebung oder Verspätung hin (Stichwortsuche) |
+| `hinweis` | alle übrigen Meldungen |
+| `erinnerung` | Abfuhr-Erinnerung, um 18:00 Uhr am Vortag einer Abfuhr |
+
+Das Attribut `source` nennt die Quelle: `push` oder `aktuelles`. Beide Wege sind nötig: Nicht
+jeder Beitrag unter „Aktuelles" wird als Push verschickt, und Pushes kommen teils erst Wochen
+nach dem Beitrag. Dieselbe Meldung kann deshalb zweimal eintreffen, einmal je Quelle.
+
+Automationen, die auf jedes Ereignis der Entity oder auf `abfall_rp_disruption` reagieren,
+sollten `erinnerung` ausfiltern. Der Sensor „Letzte Meldung" lässt Erinnerungen von sich aus weg.
+Beim allerersten Abruf werden vorhandene Beiträge nur gemerkt, nicht gemeldet.
 
 ## Installation
 
@@ -22,15 +39,17 @@ die Straße abgefragt.
 
 ## Optionen und bekannte Grenzen
 
-- Optionen: Aktualisierungsintervall (1–168 h) und Push-Schalter.
-- Jeder `POST /push_devices` legt einen neuen Datensatz an, ein Abmelde-Endpunkt
-  ist nicht bekannt → Entfernen und Neu-Anlegen des Eintrags hinterlässt einen
-  verwaisten Geräte-Datensatz beim Backend.
+- Optionen: Aktualisierungsintervall (1–168 h) und ein Schalter für Meldungen (Push und Aktuelles).
+- Jeder `POST /push_devices` legt einen neuen Datensatz an. Die Integration löscht deshalb vor
+  einer Neuregistrierung und beim Entfernen des Eintrags den alten per
+  `DELETE /push_devices/<token>`.
 - Eine Abfallart, die erst nach der Einrichtung neu auftaucht, wird erst nach
   einem Neuladen des Eintrags als Sensor angelegt.
 - Der Sensor „Letzte Meldung" ist nach einem HA-Neustart `unknown`, bis die
-  erste Push-Nachricht eintrifft.
-- Die erste echte Push-Nachricht (genaue Payload-Form) ist noch nicht erfasst.
+  nächste Meldung eintrifft.
+- Live empfangen wurde bisher nur eine Abfuhr-Erinnerung. Der erste allgemeine Push (z. B. zu
+  Öffnungszeiten) steht noch aus. Ob er auch ohne registrierte Abfallarten käme, ist offen;
+  deshalb werden alle Abfallarten registriert.
 
 ## Verifiziert am 2026-09-03
 
@@ -64,62 +83,57 @@ erwartungsgemäß als ganztägige Events (`{"date": "2026-09-03"}` → `{"date":
 während das Schadstoffmobil als Termin mit Uhrzeit übertragen wird
 (`{"dateTime": "2026-09-12T08:00:00+02:00"}` → `...T12:00:00+02:00`, inkl. `location`).
 
-### Push-Registrierung
+## Push: verifiziert am 2026-12-22
 
-Der ursprünglich geplante 6-Feld-Payload aus dem Design-Dokument wurde vom Backend
-abgelehnt:
+### Registrierung
 
-```
-push_devices: Undefined array key "time_hour" (HTTP 400)
-```
-
-Beobachtet ist nur, dass `time_hour` Pflicht ist (der HTTP-400-Fehler nennt genau
-diesen Schlüssel); `time_minute` wird mitgeschickt, weil das Backend beide Schlüssel
-offenbar gleich behandelt (nicht direkt beobachtet, sondern abgeleitet). Zusätzlich
-benötigt wird die Adresse des Geräts sowie eine (hier bewusst leere) Kategorienliste.
-Der akzeptierte Payload von `POST /push_devices`:
+Bis Version 0.1.0 registrierte sich die Integration mit `push_service: "fcm"`. Das Backend nahm
+das an (HTTP 200), es kam aber nie eine Nachricht an. Der Aufruf entspricht jetzt dem der App
+(Version 2.1.76, aus dem App-Code abgelesen): erst `DELETE /push_devices/<token>`, dann
+`POST /push_devices` mit
 
 | Feld | Beispielwert |
 |---|---|
 | `device_token` | `"ebvmBpmz…"` (gekürzt) |
-| `push_service` | `"fcm"` |
-| `platform` | `"android"` |
-| `language` / `locale` | `"de"` |
-| `enabled` | `true` |
-| `time_hour` / `time_minute` | `18` / `0` (`time_hour` beobachtet als Pflichtfeld, `time_minute` vermutlich ebenso; beide wirkungslos, siehe unten) |
-| `city_id` / `city_str` | `84` / `"Schifferstadt"` |
-| `district_id` / `district_str` | `759` / `"Schifferstadt"` |
-| `street_id` / `street_str` | `3696` / `"Adelheid-Braun-Straße"` (bzw. `0` / `""` ohne Straße) |
-| `tour_categories` | `[]` |
+| `push_service` | `"android"` |
+| `interval` | `"1"` (Tage vorher; das Backend hängt selbst ` days` an) |
+| `time_hour` / `time_minute` | `18` / `0` (Uhrzeit der Erinnerung; `time_hour` ist Pflicht) |
+| `city_id` / `city_str` | `77` / `"Birkenheide"` |
+| `district_id` / `district_str` | `741` / `"Birkenheide"` |
+| `street_id` / `street_str` | `0` / `""` (ohne Straße) |
+| `tour_categories` | `["restabfall", "bioabfall", …]` (Kürzel, nicht IDs) |
 
-Der HTTP-Status der erfolgreichen Anfrage wird von der Integration selbst nicht
-separat geloggt (`ScrappApiClient._request` protokolliert ihn nicht); das Gelingen
-ergibt sich aus der Log-Zeile „FCM-Token beim Abfall-Backend registriert" direkt
-nach dem POST, ohne folgende Fehlermeldung.
+Mit einem Testgerät geprüft: `"fcm"` mit Kategorie-IDs → keine Nachricht; der Aufruf wie oben →
+Erinnerung zur eingestellten Zeit. Die abweichenden Felder wurden nicht einzeln getestet.
+Bestehende Installationen registrieren sich nach dem Update einmalig neu
+(`REGISTRATION_VERSION` in `storage.py`).
 
-Damit ist auch die im Design offene Frage beantwortet: Die Registrierung ist an eine
-Adresse gebunden, keine Tenant-weite Broadcast-Anmeldung, und jeder POST legt einen
-neuen Datensatz an — der Client registriert deshalb nur ein geändertes Token neu
-(`tour_categories` bleibt leer, weil sie nur die Abfuhr-Erinnerungen steuert; die
-liefert bereits der Kalender, hier soll ausschließlich die Störungsmeldung des
-Entsorgers ankommen).
+### Nachricht
 
-Log-Auszug (Token gekürzt), Ablauf Token-Beschaffung → Registrierung → Client-Start:
-
-```
-FCM-Token beim Abfall-Backend registriert
-FCM-Push-Client gestartet
-[firebase_messaging.fcmpushclient] Connected to MCS endpoint (mtalk.google.com,5228)
-[firebase_messaging.fcmpushclient] Sent login request
-[firebase_messaging.fcmpushclient] Successfully logged in to MCS endpoint
+```json
+{
+  "data": {
+    "title": "Birkenheide",
+    "body": "Mittwoch, 23.12.2026 - Bioabfall",
+    "model": "App\\Tour",
+    "model_id": "1547"
+  },
+  "notification": {
+    "title": "Birkenheide",
+    "body": "Mittwoch, 23.12.2026 - Bioabfall"
+  }
+}
 ```
 
-Beide Entries haben sich so nacheinander erfolgreich registriert und angemeldet.
-Noch kein Push empfangen (keine Störungsmeldung im Testzeitraum aufgetreten). Zum
-Fortsetzen: `scripts/develop` starten — `custom_components.abfall_rp` und
-`firebase_messaging` stehen bereits auf Debug-Level, das entschlüsselte Rohpayload
-wird geloggt und lässt sich mit `parse_fcm_payload`/`classify_message` aus `push.py`
-abgleichen.
+(gekürzt um `icon`, `sound`, `click_action` und die FCM-Felder)
+
+### Eigenheiten von `firebase-messaging` 0.4.5
+
+- Der Header `crypto-key` dieser Nachrichten hat zwei Teile (`dh=…; p256ecdsa=…`) und kein
+  Base64-Padding. Daran beendet sich die Bibliothek; `fcm_client.py` bereitet den Header auf und
+  überspringt unlesbare Nachrichten.
+- Nach etwa drei Minuten ohne Verbindung gibt die Bibliothek endgültig auf. Ein Watchdog in
+  `push.py` prüft alle fünf Minuten und startet den Client neu.
 
 Die FCM-Anmeldedaten (Installation-ID, Token, Kryptoschlüssel) liegen je Entry in
 `config/.storage/abfall_rp.fcm_<entry_id>`, nicht im Config Entry selbst.
