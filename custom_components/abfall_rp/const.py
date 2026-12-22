@@ -18,8 +18,9 @@ FIREBASE_SENDER_ID = "1051701371513"
 FIREBASE_APP_ID = "1:1051701371513:android:bbcb1c65829272f119aaa8"
 FIREBASE_API_KEY = "AIzaSyDRc87IWsYN4m0fuR_wsX_Fmuc2kurAPgU"
 
-# Bus event fired on each incoming push message.
-# Payload: {"title", "message", "category", "received_at" (ISO string), "entry_id"}
+# Bus event fired on each incoming message (push or news post).
+# Payload: {"title", "message", "category", "type" (stoerung/hinweis/erinnerung),
+#           "source" (push/aktuelles), "received_at" (ISO string), "entry_id"}
 EVENT_DISRUPTION = "abfall_rp_disruption"
 
 # Repair issue id prefix (suffixed with the entry_id).

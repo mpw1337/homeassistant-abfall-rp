@@ -90,6 +90,8 @@ async def test_setup_creates_entities_and_unloads(hass: HomeAssistant):
             "title": "Störung",
             "message": "Tour fällt aus",
             "category": None,
+            "type": "stoerung",
+            "source": "push",
             "received_at": dt_util.utcnow(),
         },
     )
@@ -103,6 +105,30 @@ async def test_setup_creates_entities_and_unloads(hass: HomeAssistant):
     event_state = hass.states.get("event.abfall_rhein_pfalz_kreis_storungsmeldung")
     assert event_state.attributes["event_type"] == "stoerung"
     assert event_state.attributes["message"] == "Tour fällt aus"
+
+    # The daily reminder fires the event entity but must not hide the last
+    # real message in the sensor.
+    async_dispatcher_send(
+        hass,
+        signal_disruption(entry.entry_id),
+        {
+            "title": "Birkenheide",
+            "message": "Mittwoch - Bioabfall",
+            "category": None,
+            "type": "erinnerung",
+            "source": "push",
+            "received_at": dt_util.utcnow(),
+        },
+    )
+    await hass.async_block_till_done()
+    event_state = hass.states.get("event.abfall_rhein_pfalz_kreis_storungsmeldung")
+    assert event_state.attributes["event_type"] == "erinnerung"
+    assert (
+        hass.states.get("sensor.abfall_rhein_pfalz_kreis_letzte_meldung").attributes[
+            "title"
+        ]
+        == "Störung"
+    )
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -124,6 +150,8 @@ async def test_setup_starts_push_when_enabled(hass: HomeAssistant):
         ) as stop,
     ):
         api_cls.return_value.get_collection_events = AsyncMock(return_value=[])
+        api_cls.return_value.get_posts = AsyncMock(return_value=[])
+        api_cls.return_value.unregister_push_device = AsyncMock()
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         assert entry.runtime_data.push is not None
@@ -151,6 +179,8 @@ async def test_remove_entry_deletes_the_fcm_credential_store(
         ),
     ):
         api_cls.return_value.get_collection_events = AsyncMock(return_value=[])
+        api_cls.return_value.get_posts = AsyncMock(return_value=[])
+        api_cls.return_value.unregister_push_device = AsyncMock()
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
@@ -158,12 +188,17 @@ async def test_remove_entry_deletes_the_fcm_credential_store(
             {"fcm": {"registration": {"token": "T1"}}}
         )
         storage_key = f"abfall_rp.fcm_{entry.entry_id}"
+        await entry.runtime_data.push._store.async_save_registered_token("T1")
+        posts_key = f"abfall_rp.posts_{entry.entry_id}"
         assert storage_key in hass_storage
+        assert posts_key in hass_storage
 
         assert await hass.config_entries.async_remove(entry.entry_id)
         await hass.async_block_till_done()
 
     assert storage_key not in hass_storage
+    assert posts_key not in hass_storage
+    api_cls.return_value.unregister_push_device.assert_awaited_once_with("T1")
 
 
 async def test_backend_failure_on_setup_retries(hass: HomeAssistant):

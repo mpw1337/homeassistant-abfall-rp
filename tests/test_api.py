@@ -203,18 +203,16 @@ async def test_register_push_device_posts_payload(
     client, aioclient_mock: AiohttpClientMocker
 ):
     aioclient_mock.post(f"{API_BASE}/push_devices", params=TOKEN, json={"id": 1})
-    await client.register_push_device("FCMTOKEN123", SCHIFFERSTADT)
+    await client.register_push_device("FCMTOKEN123", SCHIFFERSTADT, ["bioabfall"])
     assert aioclient_mock.call_count == 1
     method, url, data, _headers = aioclient_mock.mock_calls[0]
     assert method == "POST"
     assert url.query["tenant_token"] == TENANT_TOKEN
     assert data == {
         "device_token": "FCMTOKEN123",
-        "push_service": "fcm",
-        "platform": "android",
-        "language": "de",
-        "locale": "de",
-        "enabled": True,
+        # "fcm" is accepted too, but nothing was ever delivered to such a device.
+        "push_service": "android",
+        "interval": "1",
         # Mandatory: the backend reads both keys unguarded and answers HTTP 400
         # `Undefined array key "time_hour"` when they are missing.
         "time_hour": 18,
@@ -225,7 +223,7 @@ async def test_register_push_device_posts_payload(
         "district_str": "Schifferstadt",
         "street_id": 3696,
         "street_str": "Adelheid-Braun-Straße",
-        "tour_categories": [],
+        "tour_categories": ["bioabfall"],
     }
 
 
@@ -234,9 +232,61 @@ async def test_register_push_device_sends_zeroes_without_street(
 ):
     """A district without streets registers street_id 0 and an empty street_str."""
     aioclient_mock.post(f"{API_BASE}/push_devices", params=TOKEN, json={"id": 2})
-    await client.register_push_device("FCMTOKEN456", BOBENHEIM)
+    await client.register_push_device("FCMTOKEN456", BOBENHEIM, [])
     _method, _url, data, _headers = aioclient_mock.mock_calls[0]
     assert data["street_id"] == 0
     assert data["street_str"] == ""
     assert data["district_id"] == 724
     assert data["district_str"] == "Bobenheim-Roxheim"
+
+
+async def test_unregister_push_device(client, aioclient_mock: AiohttpClientMocker):
+    aioclient_mock.delete(
+        f"{API_BASE}/push_devices/abc:DEF_1-2",
+        params=TOKEN,
+        json={"message": "Deleted", "success": True},
+    )
+    await client.unregister_push_device("abc:DEF_1-2")
+    assert aioclient_mock.call_count == 1
+
+
+async def test_get_tour_category_slugs(client, aioclient_mock: AiohttpClientMocker):
+    aioclient_mock.get(
+        f"{API_BASE}/tour_categories",
+        params={**TOKEN, "limit": "-1"},
+        json={
+            "data": [{"id": 1, "slug": "restabfall"}, {"id": 5, "slug": "bioabfall"}]
+        },
+    )
+    assert await client.get_tour_category_slugs() == ["restabfall", "bioabfall"]
+
+
+async def test_get_posts_skips_drafts_and_strips_html(
+    client, aioclient_mock: AiohttpClientMocker
+):
+    row = {
+        "id": 125,
+        "title": "Aktueller Hinweis ",
+        "content": (
+            "<p>Abfuhr bis in die <strong>sp&auml;ten</strong>&nbsp;Abendstunden."
+            "</p><p>Danke</p>"
+        ),
+        "published_at": "2026-12-22T07:00:00.000000Z",
+        "draft": 0,
+    }
+    aioclient_mock.get(
+        f"{API_BASE}/posts",
+        params={**TOKEN, "limit": "-1"},
+        json={
+            "data": [
+                row,
+                {**row, "id": 126, "draft": 1},
+                {**row, "id": 127, "published_at": None},
+            ]
+        },
+    )
+    posts = await client.get_posts()
+    assert [post.id for post in posts] == [125]
+    assert posts[0].title == "Aktueller Hinweis"
+    assert posts[0].text == "Abfuhr bis in die späten Abendstunden.\nDanke"
+    assert posts[0].published_at.isoformat() == "2026-12-22T07:00:00+00:00"

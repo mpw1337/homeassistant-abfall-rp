@@ -28,7 +28,7 @@
         "title": "Settings",
         "data": {
           "update_interval_hours": "Schedule refresh interval (hours)",
-          "push_enabled": "Receive push messages"
+          "push_enabled": "Receive provider messages (push and news)"
         }
       }
     }
