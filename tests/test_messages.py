@@ -25,6 +25,19 @@ if TYPE_CHECKING:
             "Aufgrund betrieblicher Einschränkungen Abfuhr bis in den Abend.",
             "stoerung",
         ),
+        # Push received on 2026-12-23, wording as sent.
+        (
+            "Nachfuhr Bioabfall",
+            (
+                "Die ausgebliebene Leerungen der Biotonnen in Ihrer Gemeinde finden "
+                "morgen am Donnerstag statt.Bitte lassen Sie Ihren Behälter weiterhin "
+                "bereitstehen. Vielen DANK"
+            ),
+            "stoerung",
+        ),
+        ("Nachfuhr Bioabfall", None, "stoerung"),
+        ("Bioabfall", "Die ausgebliebene Leerung findet morgen statt", "stoerung"),
+        ("Bioabfall", "Die Leerung wird morgen nachgeholt", "stoerung"),
         ("Hinweis", "Der Recyclinghof hat länger geöffnet", "hinweis"),
         (None, None, "hinweis"),
     ],

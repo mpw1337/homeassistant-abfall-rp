@@ -47,9 +47,11 @@ die Straße abgefragt.
   einem Neuladen des Eintrags als Sensor angelegt.
 - Der Sensor „Letzte Meldung" ist nach einem HA-Neustart `unknown`, bis die
   nächste Meldung eintrifft.
-- Live empfangen wurde bisher nur eine Abfuhr-Erinnerung. Der erste allgemeine Push (z. B. zu
-  Öffnungszeiten) steht noch aus. Ob er auch ohne registrierte Abfallarten käme, ist offen;
+- Live empfangen wurden eine Abfuhr-Erinnerung und am 2026-12-23 der erste allgemeine Push
+  („Nachfuhr Bioabfall"). Ob solche Pushes auch ohne registrierte Abfallarten kämen, ist offen;
   deshalb werden alle Abfallarten registriert.
+- Nachholtermine stehen nur im Meldungstext. Kalender und Sensoren zeigen weiter den
+  ursprünglichen Termin.
 
 ## Verifiziert am 2026-09-03
 

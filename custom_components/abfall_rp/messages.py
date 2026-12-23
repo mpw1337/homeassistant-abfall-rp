@@ -36,6 +36,9 @@ _DISRUPTION_KEYWORDS = (
     "verzöger",
     "einschränkung",
     "nachholtermin",
+    "nachgeholt",
+    "nachfuhr",
+    "ausgeblieben",
     "nicht abgeholt",
 )
 
