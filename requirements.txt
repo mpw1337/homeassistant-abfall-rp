@@ -1,3 +1,5 @@
-homeassistant==2026.9.0
-pytest-homeassistant-custom-component==0.13.363
+homeassistant==2026.10.4
+pytest-homeassistant-custom-component==0.13.375
+# Not pinned by the test package; must match Home Assistant's package_constraints.txt.
+habluetooth==7.1.2
 firebase-messaging>=0.4.5
