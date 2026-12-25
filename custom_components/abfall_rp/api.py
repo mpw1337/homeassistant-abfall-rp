@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
+from html import unescape
 from http import HTTPStatus
 from typing import Any
 
@@ -15,10 +17,13 @@ from .const import API_BASE, TENANT_TOKEN
 _TIMEOUT = aiohttp.ClientTimeout(total=60)
 _FALLBACK_CATEGORY = ("abfuhr", "Abfuhr", "#888888")
 
-# `POST /push_devices` requires a reminder time. It only drives the reminders
-# selected via `tour_categories`, which stays empty here, so the value is inert.
+# Time and lead (in days) of the collection reminders the backend pushes for the
+# registered `tour_categories`: 18:00 on the day before, like the app's default.
 _REMINDER_HOUR = 18
 _REMINDER_MINUTE = 0
+_REMINDER_DAYS_BEFORE = "1"
+
+_MAX_POST_TEXT = 2000
 
 
 @dataclass(slots=True, frozen=True)
@@ -92,6 +97,16 @@ class CollectionEvent:
     tour_title: str
 
 
+@dataclass(slots=True, frozen=True)
+class Post:
+    """A published news post from `GET /posts` ("Aktuelles")."""
+
+    id: int
+    title: str
+    text: str
+    published_at: datetime
+
+
 class ScrappApiError(Exception):
     """The backend returned an error or an unexpected payload."""
 
@@ -103,6 +118,17 @@ class ScrappAuthError(ScrappApiError):
 def parse_backend_datetime(raw: str) -> datetime:
     """Parse `2026-01-09T05:00:00.000000Z` into an aware UTC datetime."""
     return datetime.fromisoformat(raw)
+
+
+def html_to_text(raw: str) -> str:
+    """Reduce the HTML of a post to plain text, one line per block element."""
+    text = re.sub(r"(?i)<br\s*/?>|</(?:p|li|h[1-6]|div|tr)>", "\n", raw)
+    text = unescape(re.sub(r"<[^>]+>", "", text)).replace("\xa0", " ")
+    lines = (" ".join(line.split()) for line in text.splitlines())
+    text = "\n".join(line for line in lines if line)
+    if len(text) > _MAX_POST_TEXT:
+        return text[: _MAX_POST_TEXT - 1] + "…"
+    return text
 
 
 def tours_to_events(tours: list[dict[str, Any]]) -> list[CollectionEvent]:
@@ -259,28 +285,41 @@ class ScrappApiClient:
                 return str(row.get("value")).lower() in ("1", "true")
         return False
 
-    async def register_push_device(
-        self, device_token: str, address: PushAddress, *, language: str = "de"
-    ) -> None:
-        """Register an FCM device token with the backend so it receives pushes.
+    async def get_posts(self) -> list[Post]:
+        """Return the news posts, without drafts and without a schedule check."""
+        rows = await self._get_list("posts")
+        return [
+            Post(
+                id=row["id"],
+                title=(row.get("title") or "").strip(),
+                text=html_to_text(row.get("content") or ""),
+                published_at=parse_backend_datetime(row["published_at"]),
+            )
+            for row in rows
+            if row.get("published_at") and not row.get("draft")
+        ]
 
-        Verified against the live backend on 2026-09-03: a missing `time_hour`
-        answers HTTP 400 `Undefined array key`, so that key is mandatory;
-        `time_minute` is sent alongside it because the backend evidently reads
-        both keys the same way (inferred, not directly observed). Every POST
-        creates a new record instead of updating an existing one -- hence the
-        caller only registers a token that changed. `tour_categories` stays
-        empty on purpose: it selects the collection reminders, which Home
-        Assistant already derives from the calendar, so only the provider's
-        disruption messages remain.
+    async def get_tour_category_slugs(self) -> list[str]:
+        """Return the slugs of all waste categories of the tenant."""
+        rows = await self._get_list("tour_categories")
+        return [row["slug"] for row in rows if row.get("slug")]
+
+    async def register_push_device(
+        self, device_token: str, address: PushAddress, tour_categories: list[str]
+    ) -> None:
+        """Register an FCM device token the way the official app does.
+
+        Taken from app version 2.1.76 and verified on 2026-12-22: a device
+        registered like this received its reminder, while one with
+        `push_service: "fcm"` and category ids was accepted (HTTP 200) but never
+        got a message. `tour_categories` takes slugs; `interval` is the number of
+        days before the collection, the backend appends " days" itself. Every
+        POST creates a new record, so the caller unregisters the old one first.
         """
         payload = {
             "device_token": device_token,
-            "push_service": "fcm",
-            "platform": "android",
-            "language": language,
-            "locale": language,
-            "enabled": True,
+            "push_service": "android",
+            "interval": _REMINDER_DAYS_BEFORE,
             "time_hour": _REMINDER_HOUR,
             "time_minute": _REMINDER_MINUTE,
             "city_id": address.city_id,
@@ -290,6 +329,10 @@ class ScrappApiClient:
             # Convention for districts without streets (no street selected).
             "street_id": address.street_id or 0,
             "street_str": address.street_name or "",
-            "tour_categories": [],
+            "tour_categories": tour_categories,
         }
         await self._request("POST", "push_devices", json_body=payload)
+
+    async def unregister_push_device(self, device_token: str) -> None:
+        """Delete the backend's record of a device token."""
+        await self._request("DELETE", f"push_devices/{device_token}")

@@ -1,4 +1,4 @@
-"""Event entity that fires on incoming push messages."""
+"""Event entity that fires on incoming provider messages."""
 
 from __future__ import annotations
 
@@ -10,33 +10,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import AbfallConfigEntry, device_info
 from .const import signal_disruption
+from .messages import EVENT_TYPE_ERINNERUNG, EVENT_TYPE_HINWEIS, EVENT_TYPE_STOERUNG
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-
-EVENT_TYPE_STOERUNG = "stoerung"
-EVENT_TYPE_HINWEIS = "hinweis"
-
-_DISRUPTION_KEYWORDS = (
-    "störung",
-    "stoerung",
-    "ausfall",
-    "fällt aus",
-    "entfällt",
-    "verschoben",
-    "verschiebung",
-    "verschiebt",
-    "nachholtermin",
-    "nicht abgeholt",
-)
-
-
-def classify_message(title: str | None, message: str | None) -> str:
-    """Return 'stoerung' if the text mentions a disruption, otherwise 'hinweis'."""
-    text = f"{title or ''} {message or ''}".lower()
-    if any(keyword in text for keyword in _DISRUPTION_KEYWORDS):
-        return EVENT_TYPE_STOERUNG
-    return EVENT_TYPE_HINWEIS
 
 
 async def async_setup_entry(
@@ -49,7 +26,7 @@ async def async_setup_entry(
 
 
 class AbfallDisruptionEvent(EventEntity):
-    """Fires once per received push message; the primary automation trigger."""
+    """Fires once per received message; the primary automation trigger."""
 
     _attr_has_entity_name = True
     _attr_name = "Störungsmeldung"
@@ -58,7 +35,11 @@ class AbfallDisruptionEvent(EventEntity):
     def __init__(self, entry_id: str) -> None:
         """Bind to the entry's dispatcher signal and shared device."""
         self._entry_id = entry_id
-        self._attr_event_types = [EVENT_TYPE_STOERUNG, EVENT_TYPE_HINWEIS]
+        self._attr_event_types = [
+            EVENT_TYPE_STOERUNG,
+            EVENT_TYPE_HINWEIS,
+            EVENT_TYPE_ERINNERUNG,
+        ]
         self._attr_unique_id = f"{entry_id}_disruption"
         self._attr_device_info = device_info(entry_id)
 
@@ -73,11 +54,12 @@ class AbfallDisruptionEvent(EventEntity):
     @callback
     def _handle(self, message: dict[str, Any]) -> None:
         self._trigger_event(
-            classify_message(message.get("title"), message.get("message")),
+            message["type"],
             {
                 "title": message.get("title"),
                 "message": message.get("message"),
                 "category": message.get("category"),
+                "source": message.get("source"),
             },
         )
         self.async_write_ha_state()

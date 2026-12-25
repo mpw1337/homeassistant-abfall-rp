@@ -3,37 +3,41 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from firebase_messaging import FcmPushClient, FcmRegisterConfig
+from firebase_messaging import FcmRegisterConfig
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later
-from homeassistant.util import dt as dt_util
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 
+from .api import ScrappApiError
 from .const import (
     DOMAIN,
-    EVENT_DISRUPTION,
     FIREBASE_API_KEY,
     FIREBASE_APP_ID,
     FIREBASE_PROJECT_ID,
     FIREBASE_SENDER_ID,
     ISSUE_PUSH_REGISTRATION,
-    signal_disruption,
 )
+from .fcm_client import RobustFcmPushClient
+from .messages import SOURCE_PUSH, async_publish_message
+from .storage import REGISTRATION_VERSION
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from .api import PushAddress, ScrappApiClient
-    from .storage import FcmCredentialStore
+    from .storage import FcmCredentialStore, StoredPushData
 
 _LOGGER = logging.getLogger(__name__)
 
 _RETRY_INITIAL_SECONDS = 60
 _RETRY_MAX_SECONDS = 3600
+
+# The library gives up for good after about three minutes without a connection.
+WATCHDOG_INTERVAL = timedelta(minutes=5)
 
 _REGISTER_CONFIG = FcmRegisterConfig(
     project_id=FIREBASE_PROJECT_ID,
@@ -44,10 +48,11 @@ _REGISTER_CONFIG = FcmRegisterConfig(
 
 
 def parse_fcm_payload(raw: dict[str, Any]) -> dict[str, Any]:
-    """Extract title/message/category from the decrypted FCM envelope.
+    r"""Extract title/message/category/model from the decrypted FCM envelope.
 
     FCM delivers `{"notification": {"title", "body"}, "data": {...}, ...}`; some
     senders put everything into `data`. Unknown shapes degrade to a raw message.
+    `data.model` names the backend object, e.g. `App\Tour` for a reminder.
     """
     notification = raw.get("notification")
     data = raw.get("data")
@@ -58,10 +63,12 @@ def parse_fcm_payload(raw: dict[str, Any]) -> dict[str, Any]:
     if message is None and not notification and "message" in raw:
         message = str(raw["message"])
     category = data.get("category") or data.get("tour_category") or data.get("type")
+    model = data.get("model")
     return {
         "title": str(title) if title is not None else None,
         "message": str(message) if message is not None else None,
         "category": str(category) if category is not None else None,
+        "model": str(model) if model is not None else None,
     }
 
 
@@ -82,11 +89,13 @@ class AbfallPushClient:
         self._api = api
         self._store = store
         self._address = address
-        self._client: FcmPushClient | None = None
+        self._client: RobustFcmPushClient | None = None
         self._started = False
         self._stopping = False
         self._retry_delay = _RETRY_INITIAL_SECONDS
         self._cancel_retry: CALLBACK_TYPE | None = None
+        self._cancel_watchdog: CALLBACK_TYPE | None = None
+        self._not_connected_before = False
 
     @property
     def _issue_id(self) -> str:
@@ -95,9 +104,7 @@ class AbfallPushClient:
     async def async_start(self) -> None:
         """Start listening; on any failure log, raise a repair issue and retry later."""
         self._stopping = False
-        if self._cancel_retry is not None:
-            self._cancel_retry()
-            self._cancel_retry = None
+        self._cancel_timers()
         try:
             await self._async_connect()
         except Exception as err:  # noqa: BLE001 - resilience boundary of a background task
@@ -134,12 +141,25 @@ class AbfallPushClient:
             return
         ir.async_delete_issue(self._hass, DOMAIN, self._issue_id)
         self._retry_delay = _RETRY_INITIAL_SECONDS
+        self._not_connected_before = False
+        self._cancel_watchdog = async_track_time_interval(
+            self._hass, self._async_watchdog, WATCHDOG_INTERVAL
+        )
+
+    @callback
+    def _cancel_timers(self) -> None:
+        if self._cancel_retry is not None:
+            self._cancel_retry()
+            self._cancel_retry = None
+        if self._cancel_watchdog is not None:
+            self._cancel_watchdog()
+            self._cancel_watchdog = None
 
     async def _async_connect(self) -> None:
         stored = await self._store.async_load()
         if self._stopping:
             return
-        client = FcmPushClient(
+        client = RobustFcmPushClient(
             self._on_notification,
             _REGISTER_CONFIG,
             stored.credentials,
@@ -150,12 +170,11 @@ class AbfallPushClient:
         token = await client.checkin_or_register()
         if self._stopping:
             return
-        if token != stored.registered_token:
-            await self._api.register_push_device(token, self._address)
-            if self._stopping:
-                return
-            await self._store.async_save_registered_token(token)
-            _LOGGER.info("FCM-Token beim Abfall-Backend registriert")
+        if (
+            token != stored.registered_token
+            or stored.registration_version != REGISTRATION_VERSION
+        ):
+            await self._async_register(token, stored)
         if self._stopping:
             return
         await client.start()
@@ -170,15 +189,46 @@ class AbfallPushClient:
         self._started = True
         _LOGGER.debug("FCM-Push-Client gestartet")
 
+    async def _async_register(self, token: str, stored: StoredPushData) -> None:
+        """Replace the backend's record of this device."""
+        slugs = await self._api.get_tour_category_slugs()
+        if self._stopping:
+            return
+        if stored.registered_token is not None:
+            try:
+                await self._api.unregister_push_device(stored.registered_token)
+            except ScrappApiError as err:
+                _LOGGER.debug("Alter Geräte-Eintrag nicht gelöscht: %s", err)
+        if self._stopping:
+            return
+        await self._api.register_push_device(token, self._address, slugs)
+        # Saved even when stopping: the record exists at the backend now.
+        await self._store.async_save_registered_token(token)
+        _LOGGER.info("FCM-Token beim Abfall-Backend registriert")
+
+    async def _async_watchdog(self, _now: datetime) -> None:
+        """Restart a client that gave up or hangs without a connection."""
+        client = self._client
+        if client is None or not self._started:
+            return
+        not_connected = not client.is_started()
+        if not client.is_dead and not (not_connected and self._not_connected_before):
+            self._not_connected_before = not_connected
+            return
+        _LOGGER.warning("Push-Client nicht mehr verbunden, wird neu gestartet")
+        self._cancel_timers()
+        self._started = False
+        await client.stop()
+        if not self._stopping:
+            await self.async_start()
+
     async def _async_retry(self, _now: datetime) -> None:
         await self.async_start()
 
     async def async_stop(self) -> None:
         """Cancel retries and stop the listener if it was started (or is starting)."""
         self._stopping = True
-        if self._cancel_retry is not None:
-            self._cancel_retry()
-            self._cancel_retry = None
+        self._cancel_timers()
         if self._client is not None and self._started:
             await self._client.stop()
         self._started = False
@@ -196,18 +246,9 @@ class AbfallPushClient:
     ) -> None:
         """Handle one decrypted FCM message (called by firebase-messaging)."""
         _LOGGER.debug("FCM-Nachricht %s: %s", persistent_id, notification)
-        parsed = parse_fcm_payload(notification)
-        received_at = dt_util.utcnow()
-        self._hass.bus.async_fire(
-            EVENT_DISRUPTION,
-            {
-                **parsed,
-                "received_at": received_at.isoformat(),
-                "entry_id": self._entry_id,
-            },
-        )
-        async_dispatcher_send(
+        async_publish_message(
             self._hass,
-            signal_disruption(self._entry_id),
-            {**parsed, "received_at": received_at},
+            self._entry_id,
+            source=SOURCE_PUSH,
+            **parse_fcm_payload(notification),
         )

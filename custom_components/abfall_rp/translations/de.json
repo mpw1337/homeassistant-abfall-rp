@@ -28,7 +28,7 @@
         "title": "Einstellungen",
         "data": {
           "update_interval_hours": "Aktualisierung der Termine (Stunden)",
-          "push_enabled": "Push-Meldungen empfangen"
+          "push_enabled": "Meldungen empfangen (Push und Aktuelles)"
         }
       }
     }

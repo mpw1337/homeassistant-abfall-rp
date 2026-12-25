@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -10,7 +11,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 
-from .api import PushAddress, ScrappApiClient
+from .api import PushAddress, ScrappApiClient, ScrappApiError
 from .const import (
     CONF_CITY_ID,
     CONF_CITY_NAME,
@@ -25,11 +26,15 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import AbfallCalendarCoordinator
+from .posts import AbfallPostsWatcher
 from .push import AbfallPushClient
-from .storage import FcmCredentialStore
+from .storage import FcmCredentialStore, SeenPostsStore
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -38,6 +43,7 @@ class AbfallRuntimeData:
 
     coordinator: AbfallCalendarCoordinator
     push: AbfallPushClient | None = None
+    posts: AbfallPostsWatcher | None = None
     last_message: dict[str, Any] | None = None
 
 
@@ -67,7 +73,7 @@ def _push_address(entry: AbfallConfigEntry) -> PushAddress:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bool:
-    """Set up the coordinator, the platforms and (optionally) the push client."""
+    """Set up the coordinator, the platforms and (optionally) the message sources."""
     api = ScrappApiClient(async_get_clientsession(hass))
     coordinator = AbfallCalendarCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
@@ -87,18 +93,38 @@ async def async_setup_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bo
         entry.async_create_background_task(
             hass, push.async_start(), name=f"{DOMAIN} push start"
         )
+        posts = AbfallPostsWatcher(
+            hass, entry.entry_id, api, SeenPostsStore(hass, entry.entry_id)
+        )
+        entry.runtime_data.posts = posts
+        entry.async_create_background_task(
+            hass, posts.async_start(), name=f"{DOMAIN} posts start"
+        )
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> bool:
-    """Unload the platforms and, only then, stop the push client."""
+    """Unload the platforms and, only then, stop the message sources."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok and entry.runtime_data.push is not None:
-        await entry.runtime_data.push.async_stop()
+    if unload_ok:
+        if entry.runtime_data.posts is not None:
+            entry.runtime_data.posts.async_stop()
+        if entry.runtime_data.push is not None:
+            await entry.runtime_data.push.async_stop()
     return unload_ok
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: AbfallConfigEntry) -> None:
-    """Drop the FCM credentials (key material) and any leftover repair issue."""
-    await FcmCredentialStore(hass, entry.entry_id).async_remove()
+    """Unregister the device and drop stored data and any leftover repair issue."""
+    store = FcmCredentialStore(hass, entry.entry_id)
+    token = (await store.async_load()).registered_token
+    if token is not None:
+        try:
+            await ScrappApiClient(async_get_clientsession(hass)).unregister_push_device(
+                token
+            )
+        except ScrappApiError as err:
+            _LOGGER.warning("Push-Gerät konnte nicht abgemeldet werden: %s", err)
+    await store.async_remove()
+    await SeenPostsStore(hass, entry.entry_id).async_remove()
     ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_PUSH_REGISTRATION}_{entry.entry_id}")

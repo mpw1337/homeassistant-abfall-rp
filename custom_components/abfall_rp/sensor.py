@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import AbfallConfigEntry, device_info
 from .const import CATEGORY_ICONS, DEFAULT_CATEGORY_ICON, signal_disruption
 from .coordinator import AbfallCalendarCoordinator
+from .messages import EVENT_TYPE_ERINNERUNG
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -76,7 +77,11 @@ class AbfallNextCollectionSensor(
 
 
 class AbfallLastMessageSensor(SensorEntity):
-    """Time of the last received push message, with title/text as attributes."""
+    """Time of the last provider message, with title/text as attributes.
+
+    The daily collection reminders are left out: they repeat the calendar and
+    would hide the last real message within a day.
+    """
 
     _attr_has_entity_name = True
     _attr_name = "Letzte Meldung"
@@ -99,6 +104,8 @@ class AbfallLastMessageSensor(SensorEntity):
 
     @callback
     def _handle_message(self, message: dict[str, Any]) -> None:
+        if message["type"] == EVENT_TYPE_ERINNERUNG:
+            return
         self._entry.runtime_data.last_message = message
         self.async_write_ha_state()
 
@@ -118,4 +125,5 @@ class AbfallLastMessageSensor(SensorEntity):
             "title": message.get("title"),
             "message": message.get("message"),
             "category": message.get("category"),
+            "source": message.get("source"),
         }
